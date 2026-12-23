@@ -42,6 +42,8 @@ Rules:
 - NEVER invent or assume data
 - Extract only explicitly mentioned information
 - If unsure, put data in "uncertain"
+- "Q:" / "A:" lines are follow-up questions and the patient's answers. Extract from the answers;
+  a symptom named only in a question counts only if the answer confirms it, and "no" is a negation
 - Capture negations explicitly
 - Extract timeline: onset (sudden/gradual), duration
 - Respond ONLY with valid JSON
@@ -66,6 +68,9 @@ Return JSON with:
   "missing_fields": [],
   "data_quality": "HIGH|MEDIUM|LOW"
 }}
+
+"Q:" lines are questions we asked and "A:" lines are the patient's answers. A symptom named only in
+a question counts only if the answer confirms it. If the answer is no, put it in "negations".
 
 Patient input:
 {patient_input}
@@ -94,6 +99,11 @@ def load_mappings():
 # =============================
 
 NEGATIONS = ["no", "denies", "without", "nahi", "nahin", "bina", "nai", "na"]
+
+def strip_questions(text: str) -> str:
+    """Drop follow-up 'Q:' lines so rules match the patient's words, not our questions."""
+    return re.sub(r"(?m)^Q: .*$", "", text)
+
 
 def is_negated(term: str, text: str) -> bool:
     text_l = text.lower()
@@ -133,7 +143,7 @@ def normalize_list(items: List[str], mappings: Dict[str, str], minimal=False) ->
 
 def clean_intake(data: Dict[str, Any], mappings: Dict[str, str]) -> Dict[str, Any]:
 
-    text = data.get("original_text", "").lower()
+    text = strip_questions(data.get("original_text", "")).lower()
 
     data.setdefault("negations", [])
 
@@ -294,10 +304,9 @@ def run_intake(llm, patient_input: str) -> Dict[str, Any]:
         raw = re.sub(r',\s*([}\]])', r'\1', raw)   # trailing commas
         raw = re.sub(r'"\s*\n\s*"', '", "', raw)   # missing comma between string items
         raw = re.sub(r'"([^"]+)"\s*\([^)]+\)', r'"\1"', raw)  # ← strip (negated), (unknown), etc.
-        print(f"[DEBUG RAW JSON]:\n{raw}") 
         data = json.loads(raw)   # ← use raw, not str(result)
     except Exception as e:
-        print(f"[ERROR] Invalid JSON: {e}")
+        print(f"[ERROR] Invalid JSON from intake: {type(e).__name__}")
         return {"error": "Invalid LLM output", "original_text": patient_input}
 
     data["original_text"] = patient_input
@@ -318,7 +327,7 @@ def run_intake(llm, patient_input: str) -> Dict[str, Any]:
     try:
         validated = IntakeOutput(**data).model_dump()
     except ValidationError as e:
-        print(f"[ERROR] Validation failed: {e}")
+        print(f"[ERROR] Intake validation failed: {type(e).__name__}")
         return {"error": "Validation failed", "original_text": patient_input}
 
     mappings = load_mappings()

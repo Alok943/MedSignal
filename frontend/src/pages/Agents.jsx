@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import TopNavBar from '../components/TopNavBar';
 import Footer from '../components/Footer';
+import useBackendStatus from '../useBackendStatus';
 
 // ─── Agent definitions ───────────────────────────────────────────────────────
 const AGENTS = [
@@ -14,8 +15,6 @@ const AGENTS = [
     accentColor: 'rgba(60,215,255,0.15)',
     borderColor: 'rgba(60,215,255,0.4)',
     capability: 'Parses messy free text into structured JSON. Flags missing fields. Never invents data.',
-    model: 'Llama 3 · AMD MI300X',
-    metrics: { processed: 1284, avgMs: 312, accuracy: '99.2%' },
     logs: [
       '> Parsing patient input...',
       '> Extracted: age=65, sex=M, symptoms=[chest_pain, dyspnea]',
@@ -32,8 +31,6 @@ const AGENTS = [
     accentColor: 'rgba(162,231,255,0.1)',
     borderColor: 'rgba(162,231,255,0.3)',
     capability: 'Generates ranked conditions by probability and severity from structured input.',
-    model: 'Llama 3 · AMD MI300X',
-    metrics: { processed: 1284, avgMs: 890, accuracy: '94.7%' },
     logs: [
       '> Analyzing symptom cluster...',
       '> Match: ACS pattern — confidence HIGH',
@@ -49,11 +46,9 @@ const AGENTS = [
     color: '#ED1C24',
     accentColor: 'rgba(237,28,36,0.1)',
     borderColor: 'rgba(237,28,36,0.5)',
-    capability: 'Hybrid: 7 hard clinical rules + LLM reasoning + live OpenFDA API grounding.',
-    model: 'Llama 3 + OpenFDA · AMD MI300X',
-    metrics: { processed: 1284, avgMs: 1240, accuracy: '98.1%' },
+    capability: 'Hybrid: 32 hard clinical rules + LLM reasoning + live OpenFDA API grounding.',
     logs: [
-      '> Running 7 hard clinical rules...',
+      '> Running 32 hard clinical rules...',
       '> RULE HIT: chest_pain + diabetes + age>50 + smoking → CRITICAL',
       '> OpenFDA query: warfarin + clarithromycin...',
       '> FDA CONFIRMED: HIGH bleeding risk interaction',
@@ -68,8 +63,6 @@ const AGENTS = [
     accentColor: 'rgba(190,199,217,0.08)',
     borderColor: 'rgba(190,199,217,0.25)',
     capability: 'Detects contradictions — stated vs implied history, inconsistent symptom patterns.',
-    model: 'Llama 3 · AMD MI300X',
-    metrics: { processed: 1284, avgMs: 670, accuracy: '96.3%' },
     logs: [
       '> Cross-referencing stated history...',
       '> Checking: "no allergies" vs drug reactions...',
@@ -86,8 +79,6 @@ const AGENTS = [
     accentColor: 'rgba(60,215,255,0.1)',
     borderColor: 'rgba(60,215,255,0.35)',
     capability: 'Assembles structured output with severity ratings and action recommendations.',
-    model: 'Llama 3 · AMD MI300X',
-    metrics: { processed: 1284, avgMs: 420, accuracy: '99.8%' },
     logs: [
       '> Collecting agent outputs...',
       '> Ranking severity: CRITICAL',
@@ -137,23 +128,8 @@ function LogTerminal({ logs, active }) {
   );
 }
 
-// ─── Metric badge ─────────────────────────────────────────────────────────────
-function MetricBadge({ label, value, color }) {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'center' }}>
-      <div style={{ fontFamily: "'JetBrains Mono',monospace", fontWeight: 700, fontSize: '16px', color }}>
-        {value}
-      </div>
-      <div style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: '9px', letterSpacing: '0.1em',
-        textTransform: 'uppercase', color: '#7a90b0' }}>
-        {label}
-      </div>
-    </div>
-  );
-}
-
 // ─── Single agent card ────────────────────────────────────────────────────────
-function AgentCard({ agent, index, activeId, onActivate }) {
+function AgentCard({ agent, index, activeId, onActivate, model }) {
   const isActive = activeId === agent.id;
 
   return (
@@ -219,7 +195,7 @@ function AgentCard({ agent, index, activeId, onActivate }) {
           <span style={{ width: '5px', height: '5px', borderRadius: '50%',
             background: isActive ? agent.color : '#3cd7ff',
             animation: 'pulse-opacity 2s ease infinite' }} />
-          {isActive ? 'ACTIVE' : 'STANDBY'}
+          {isActive ? 'EXAMPLE' : 'READY'}
         </div>
       </div>
 
@@ -229,19 +205,11 @@ function AgentCard({ agent, index, activeId, onActivate }) {
         {agent.capability}
       </p>
 
-      {/* Metrics row */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)',
-        borderTop: '1px solid rgba(122,144,176,0.1)', paddingTop: '14px', marginBottom: '14px' }}>
-        <MetricBadge label="Cases" value={agent.metrics.processed.toLocaleString()} color={agent.color} />
-        <MetricBadge label="Avg Latency" value={`${agent.metrics.avgMs}ms`} color="#bec7d9" />
-        <MetricBadge label="Accuracy" value={agent.metrics.accuracy} color="#22c55e" />
-      </div>
-
       {/* Model tag */}
       <div style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: '10px',
         color: '#7a90b0', letterSpacing: '0.06em', marginBottom: '10px' }}>
         <span style={{ color: 'rgba(122,144,176,0.4)', marginRight: '6px' }}>MODEL //</span>
-        {agent.model}
+        {model || 'unavailable'}{agent.id === 'redflag' ? ' + OpenFDA' : ''}
       </div>
 
       {/* Log terminal — shown when active */}
@@ -258,7 +226,7 @@ function AgentCard({ agent, index, activeId, onActivate }) {
       {!isActive && (
         <div style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: '9px', color: 'rgba(122,144,176,0.4)',
           letterSpacing: '0.08em', textTransform: 'uppercase', marginTop: '4px' }}>
-          CLICK TO ACTIVATE →
+          CLICK FOR EXAMPLE LOG →
         </div>
       )}
     </motion.div>
@@ -266,7 +234,7 @@ function AgentCard({ agent, index, activeId, onActivate }) {
 }
 
 // ─── Parallel execution diagram ───────────────────────────────────────────────
-function ParallelDiagram() {
+function ParallelDiagram({ model }) {
   const parallel = ['ddx', 'redflag', 'consistency'];
 
   return (
@@ -290,7 +258,7 @@ function ParallelDiagram() {
           border: '1px solid rgba(237,28,36,0.3)', padding: '6px 12px',
           background: 'rgba(237,28,36,0.06)' }}>
           <span className="material-symbols-outlined" style={{ fontSize: '14px' }}>memory</span>
-          AMD INSTINCT MI300X
+          {model || 'MODEL UNAVAILABLE'}
         </div>
       </div>
 
@@ -309,8 +277,6 @@ function ParallelDiagram() {
               fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#3cd7ff' }}>
               INTAKE
             </span>
-            <span style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: '9px',
-              color: '#22c55e' }}>~312ms</span>
           </div>
         </div>
 
@@ -331,9 +297,9 @@ function ParallelDiagram() {
             PARALLEL ⚡
           </div>
           {[
-            { id:'ddx', label:'DDx', icon:'rule', color:'#a2e7ff', ms:'890ms' },
-            { id:'redflag', label:'Red Flag', icon:'warning', color:'#ED1C24', ms:'1240ms' },
-            { id:'consist', label:'Consistency', icon:'fact_check', color:'#bec7d9', ms:'670ms' },
+            { id:'ddx', label:'DDx', icon:'rule', color:'#a2e7ff' },
+            { id:'redflag', label:'Red Flag', icon:'warning', color:'#ED1C24' },
+            { id:'consist', label:'Consistency', icon:'fact_check', color:'#bec7d9' },
           ].map(a => (
             <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <div style={{ width: '28px', height: '28px', borderRadius: '50%',
@@ -343,7 +309,6 @@ function ParallelDiagram() {
               </div>
               <span style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: '10px',
                 color: a.color, fontWeight: 700, flex: 1 }}>{a.label}</span>
-              <span style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: '9px', color: '#22c55e' }}>{a.ms}</span>
             </div>
           ))}
         </div>
@@ -368,33 +333,10 @@ function ParallelDiagram() {
               fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#3cd7ff' }}>
               SUMMARY
             </span>
-            <span style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: '9px', color: '#22c55e' }}>~420ms</span>
           </div>
         </div>
       </div>
 
-      {/* Total latency bar */}
-      <div style={{ marginTop: '20px', borderTop: '1px solid rgba(122,144,176,0.1)', paddingTop: '14px',
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: '11px', color: '#7a90b0' }}>
-          TOTAL WALL TIME (parallel) vs SEQUENTIAL
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontFamily: "'JetBrains Mono',monospace", fontWeight: 700,
-              fontSize: '18px', color: '#22c55e' }}>~1.97s</div>
-            <div style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: '9px',
-              color: '#22c55e', letterSpacing: '0.08em' }}>PARALLEL (AMD)</div>
-          </div>
-          <div style={{ color: 'rgba(122,144,176,0.3)', fontSize: '20px' }}>vs</div>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontFamily: "'JetBrains Mono',monospace", fontWeight: 700,
-              fontSize: '18px', color: '#7a90b0', textDecoration: 'line-through' }}>~4.53s</div>
-            <div style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: '9px',
-              color: '#7a90b0', letterSpacing: '0.08em' }}>SEQUENTIAL</div>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }
@@ -402,6 +344,7 @@ function ParallelDiagram() {
 // ─── Main page ────────────────────────────────────────────────────────────────
 export default function Agents() {
   const [activeId, setActiveId] = useState(null);
+  const { state, model } = useBackendStatus();
 
   return (
     <div style={{ minHeight: '100vh', background: '#050d1a',
@@ -427,7 +370,7 @@ export default function Agents() {
             </h1>
             <p style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: '13px',
               color: '#7a90b0', marginTop: '6px' }}>
-              5 specialized agents. One engine. Click any agent to activate its terminal.
+              5 specialized agents. One engine. Click any agent to see an example log.
             </p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px',
@@ -436,12 +379,12 @@ export default function Agents() {
             <span style={{ width: '7px', height: '7px', borderRadius: '50%',
               background: '#3cd7ff', animation: 'pulse-opacity 2s ease infinite',
               boxShadow: '0 0 6px #3cd7ff' }} />
-            ALL AGENTS ONLINE
+            {{ online: 'ALL AGENTS ONLINE', offline: 'BACKEND OFFLINE', checking: 'CHECKING...' }[state]}
           </div>
         </header>
 
         {/* Parallel execution diagram */}
-        <ParallelDiagram />
+        <ParallelDiagram model={model} />
 
         {/* Agent cards grid */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px' }}>
@@ -452,6 +395,7 @@ export default function Agents() {
               index={i}
               activeId={activeId}
               onActivate={setActiveId}
+              model={model}
             />
           ))}
         </div>
@@ -463,9 +407,8 @@ export default function Agents() {
           <span className="material-symbols-outlined" style={{ fontSize: '16px', color: '#7a90b0' }}>info</span>
           <p style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: '11px', color: '#7a90b0',
             letterSpacing: '0.04em', lineHeight: 1.6 }}>
-            All 5 agents run on the same model — Llama 3 via AMD Developer Cloud. What differentiates each
-            agent is its role, goal, and task prompt. One engine, five specialists. Parallel execution
-            on AMD Instinct MI300X reduces total wall time by ~56% vs sequential inference.
+            All 5 agents run on the same model. What differentiates each agent is its role, goal, and task prompt.
+            DDx, Red Flag and Consistency run in parallel, and a full analysis usually takes about 5 seconds.
           </p>
         </div>
 

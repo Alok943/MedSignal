@@ -11,11 +11,9 @@ pinned: false
 
 > Detects critical clinical risks from unstructured patient input using parallel AI agents, deterministic rules, and live FDA grounding.
 
-![Compute](https://img.shields.io/badge/Compute-AMD%20Developer%20Cloud-ED1C24?style=flat-square)
 ![Framework](https://img.shields.io/badge/Framework-CrewAI-4B32C3?style=flat-square)
-![Model](https://img.shields.io/badge/Model-Llama%203-0064A5?style=flat-square)
+![Model](https://img.shields.io/badge/Model-Gemini%203.5%20Flash--Lite-0064A5?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
-![Hackathon](https://img.shields.io/badge/Hackathon-AMD%20Developer%202026-ED1C24?style=flat-square)
 
 ---
 
@@ -39,7 +37,7 @@ MedSignal is a **multi-agent clinical risk engine** built for reality:
 
 - Accepts raw, unstructured, incomplete patient input
 - Structures data deterministically without inventing history
-- Runs **three clinical agents in parallel** on AMD Instinct MI300X GPUs
+- Runs **three clinical agents in parallel**
 - Combines hard rules, live OpenFDA data, and bounded LLM reasoning
 - Outputs a **severity-ranked, uncertainty-aware clinical report**
 - Flags missing data explicitly instead of guessing
@@ -58,7 +56,7 @@ Raw Patient Input (unstructured text)
             │
             ▼
 ┌───────────────────────────────────────────────────┐
-│       ⚡ PARALLEL EXECUTION (AMD Instinct MI300X) │                      
+│               ⚡ PARALLEL EXECUTION               │
 │                                                   │
 │                                                   │
 │  ├── DDx Agent          → Differential diagnosis  │
@@ -75,21 +73,18 @@ Raw Patient Input (unstructured text)
                     ▼
         Structured Clinical Report
 
-Parallel execution is only viable at low latency because of AMD's compute stack. DDx, Red Flag, and Consistency run **concurrently**, not sequentially — cutting total wall time from ~4.5s to ~2.0s.
+DDx, Red Flag, and Consistency run **concurrently**, not sequentially, so a full analysis usually takes 3 to 6 seconds.
 
 Agent status is streamed to the frontend via **Server-Sent Events (SSE)** as each agent completes — no polling, no fake animations.
 
-### Latency Profile (AMD Instinct MI300X)
+### Typical Latency (Gemini 3.5 Flash-Lite)
 
-| Agent | Mode | Avg Latency |
-|-------|------|-------------|
-| Intake | Sequential | ~312ms |
-| DDx | Parallel | ~890ms |
-| Red Flag | Parallel | ~1240ms |
-| Consistency | Parallel | ~670ms |
-| Summary | Sequential | ~420ms |
-| **Total (parallel)** | | **~1.97s** |
-| Total (sequential) | | ~4.53s |
+| Stage | Mode | Typical |
+|-------|------|---------|
+| Intake | Sequential | ~1s |
+| DDx, Red Flag, Consistency | Parallel | ~1.5s (up to ~4s with OpenFDA checks) |
+| Summary | Sequential | ~0.8s |
+| **Total** | | **~3 to 6s** |
 
 ---
 
@@ -169,7 +164,7 @@ Rule engine tuned for high-volume Indian emergency presentations:
 | **Consistency** | Case coherence checker | Detects stated vs implied contradictions | 4 deterministic prechecks + LLM deep scan |
 | **Summary** | Clinical report writer | Assembles severity-ranked output | Injects uncertainty notes, conservative recommendations |
 
-All agents run on **Llama 3 via AMD Developer Cloud**. One engine, five specialists.
+All agents run on the same model, **Gemini 3.5 Flash-Lite** by default (`LLM_PROVIDER` and the model name are configurable). One engine, five specialists.
 
 ---
 
@@ -226,14 +221,13 @@ RECOMMENDED ACTIONS
 | Component | Technology |
 |-----------|------------|
 | Agent Framework | CrewAI |
-| LLM | Llama 3 (AMD Developer Cloud) |
-| Compute | AMD Instinct MI300X |
+| LLM | Gemini 3.5 Flash-Lite (Groq and Lightning also supported) |
 | Drug Data | OpenFDA API (free, no auth) |
 | Backend | FastAPI |
 | Frontend | React (Vite) |
 | Analytics | Vercel Analytics |
 | Streaming | SSE (Server-Sent Events) — real-time agent status |
-| Deployment | Vercel (frontend) + HuggingFace Spaces Docker (backend) |
+| Deployment | Vercel (frontend) + Google Cloud Run (backend) |
 
 ```text
 medsignal/
@@ -286,7 +280,7 @@ medsignal/
 - **Hindi and Hinglish intake** — extend mappings.json to full intake parsing for regional languages
 - **FHIR input support** — accept structured EMR records alongside free text
 - **Clinician feedback loop** — correction UI writes back to golden suite and rule weights, with audit trail
-- **Multi-model benchmarking on MI300X** — compare Llama 3, Mistral, and clinical fine-tunes using batched inference on AMD Instinct
+- **Multi-model benchmarking** — compare Gemini, Llama, Mistral, and clinical fine-tunes
 
 ## Clone
 git clone [https://github.com/Alok8732/medsignal](https://github.com/Alok8732/medsignal)
@@ -297,7 +291,7 @@ pip install -r requirements.txt
 
 # Configure
 cp .env.example .env
-# Add AMD Developer Cloud API key to .env
+# Add your GOOGLE_API_KEY to .env
 
 # Run backend
 uvicorn api.main:app --reload

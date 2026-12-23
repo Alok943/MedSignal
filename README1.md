@@ -4,13 +4,11 @@
 # 🏥 MedSignal
 ### High-Performance Multi-Agent Clinical Risk Detection System
 
-> **"Detects critical clinical risks from unstructured patient input — using parallel AI agents optimized for AMD GPU infrastructure."**
+> **"Detects critical clinical risks from unstructured patient input — using parallel AI agents."**
 
-![AMD Developer Cloud](https://img.shields.io/badge/Compute-AMD%20Developer%20Cloud-ED1C24?style=flat-square)
 ![Built with CrewAI](https://img.shields.io/badge/Framework-CrewAI-4B32C3?style=flat-square)
 ![Model](https://img.shields.io/badge/Model-Llama%203-0064A5?style=flat-square)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)
-![AMD Developer Hackathon](https://img.shields.io/badge/Hackathon-AMD%20Developer%202026-ED1C24?style=flat-square)
 
 ---
 
@@ -99,7 +97,7 @@ Raw Patient Input (unstructured text)
             ▼
 ┌───────────────────────────────────────────────┐
 │       ⚡ PARALLEL EXECUTION                    │
-│          (AMD Instinct MI300X)                 │
+│                                                │
 │                                               │
 │  ├── DDx Agent          → differential diagnosis
 │  ├── Red Flag Agent     → rules + OpenFDA + LLM
@@ -119,7 +117,7 @@ Raw Patient Input (unstructured text)
 ```
 ConsistencyOutput → modulates RedFlagOutput (uncertainty-aware reasoning)
 
-Parallel agent execution is only viable at low latency because of AMD's compute stack. The DDx, Red Flag, and Consistency agents run **concurrently** on AMD Instinct MI300X — not sequentially. This is the core GPU advantage: multiple reasoning tasks handled simultaneously, reducing response time from seconds to near real-time.
+The DDx, Red Flag, and Consistency agents run **concurrently**, not sequentially. This is the core advantage: multiple reasoning tasks handled simultaneously, reducing response time from seconds to near real-time.
 
 ## 🛡️ Fault Tolerance
 
@@ -157,7 +155,7 @@ Instead of blindly escalating severity, the system models **uncertainty in clini
 | **Consistency Agent** | Case coherence checker | Detects contradictions — stated vs implied history, inconsistent symptom patterns |
 | **Summary Agent** | Clinical report writer | Assembles structured output with severity ratings and action recommendations |
 
-All five agents run on the **same model** — Llama 3 via AMD Developer Cloud. What makes each agent different is its role, goal, and task prompt. One engine, five specialists.
+All five agents run on the **same model** — Gemini 3.5 Flash-Lite. What makes each agent different is its role, goal, and task prompt. One engine, five specialists.
 
 ---
 
@@ -218,8 +216,7 @@ This is the connection a tired doctor at patient #75 might miss. MedSignal catch
 | Component | Technology |
 |---|---|
 | Agent Framework | CrewAI |
-| LLM | Llama 3 (AMD Developer Cloud) |
-| Compute | AMD Instinct MI300X |
+| LLM | Gemini 3.5 Flash-Lite |
 | Drug Data | OpenFDA API (free, no auth) |
 | Backend | FastAPI |
 | Frontend | React (Vite) |
@@ -292,7 +289,7 @@ pip install -r requirements.txt
 
 # Configure
 cp .env.example .env
-# Add AMD Developer Cloud API key to .env
+# Add your GOOGLE_API_KEY to .env
 
 # Run backend
 uvicorn api.main:app --reload
@@ -333,7 +330,7 @@ print(response.json())
 | Typical AI Tool | MedSignal |
 |---|---|
 | Single LLM | Multi-agent system |
-| Sequential reasoning | Parallel execution on AMD GPU |
+| Sequential reasoning | Parallel execution |
 | Generic chatbot output | Structured, severity-ranked report |
 | Assumes structured records | Works with zero prior history |
 | LLM-only, hallucination-prone | Hybrid: rules + OpenFDA + LLM |
@@ -354,7 +351,6 @@ MedSignal is a **clinical decision support tool**, not a diagnostic system.
 
 ## 📢 Build in Public
 
-Built for the **AMD Developer Hackathon 2026** — Track 1: AI Agents & Agentic Workflows.
 
 Follow the build journey:
 - Tag `@AIatAMD` and `@lablab` on X for updates

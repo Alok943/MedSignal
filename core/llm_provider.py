@@ -3,16 +3,9 @@ from crewai import LLM
 
 
 def get_llm() -> LLM:
-    provider = os.getenv("LLM_PROVIDER", "amd").lower()
+    provider = os.getenv("LLM_PROVIDER", "groq").lower()
 
-    if provider == "amd":
-        return LLM(
-            model="openai/Meta-Llama-3.1-8B-Instruct",
-            base_url=os.getenv("AMD_BASE_URL"),
-            api_key=os.getenv("AMD_API_KEY"),
-        )
-
-    elif provider == "openai":
+    if provider == "openai":
         return LLM(
             model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
             api_key=os.getenv("OPENAI_API_KEY"),

@@ -11,7 +11,7 @@ export default function ExampleDetection() {
         <div className="flex-1">
           <div className="font-label-caps text-tertiary-fixed-dim mb-2 uppercase">Input</div>
           <div className="font-data-mono text-on-surface bg-background/50 p-3 rounded-sm border border-surface-container-high">
-            Severe chest pain + difference in blood pressure between arms
+            Severe chest pain in a 55-year-old diabetic smoker
           </div>
         </div>
         <div className="hidden md:flex text-tertiary-fixed-dim">
@@ -22,7 +22,7 @@ export default function ExampleDetection() {
           <div className="font-data-mono text-[#ED1C24] bg-[#ED1C24]/10 p-3 rounded-sm border border-[#ED1C24]/30 flex items-center gap-2">
             <span className="material-symbols-outlined text-[18px]">warning</span>
            {/* 🚨  CHANGED: replaced complex diagnosis with intuitive one */}
-            🚨 Probable Heart Attack (Acute Coronary Syndrome)
+            Probable Heart Attack (Acute Coronary Syndrome)
           </div>
         </div>
         <div className="hidden md:flex text-tertiary-fixed-dim">
@@ -31,7 +31,7 @@ export default function ExampleDetection() {
         <div className="flex-1">
           <div className="font-label-caps text-tertiary-fixed-dim mb-2 uppercase">Action</div>
           <div className="font-data-mono text-[#00d4ff] bg-[#00d4ff]/10 p-3 rounded-sm border border-[#00d4ff]/30">
-            Immediate CT scan recommended
+            Immediate ECG and troponin tests
           </div>
         </div>
       </div>

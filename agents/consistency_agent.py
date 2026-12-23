@@ -6,6 +6,8 @@ import json
 import re
 import concurrent.futures
 
+from agents.intake_agent import strip_questions
+
 
 # =============================
 # Pydantic Schema
@@ -42,7 +44,7 @@ PREGNANCY_CONTRA = {"warfarin", "methotrexate", "isotretinoin"}
 def _precheck_contradictions(data: dict) -> List[dict]:
     found = []
 
-    text = (data.get("original_text") or "").lower()
+    text = strip_questions(data.get("original_text") or "").lower()
 
     negations = {str(n).lower() for n in data.get("negations", []) if n}
     conds = {str(c).lower() for c in data.get("conditions", []) if c}
@@ -154,11 +156,15 @@ ORIGINAL TEXT:
 {original_text}
 
 TASK:
-- Add ONLY new contradictions
-- List missing critical data
-- Assign consistency_score
+- Add ONLY new, direct contradictions: two statements in the input that cannot both be true
+  (e.g. "no allergies" but had a reaction to a drug; "no diabetes" but takes insulin)
+- A symptom that is unusual, a missing detail, or a risk factor is NOT a contradiction
+- Most cases have none. Return empty lists when nothing is wrong
+- data_gaps: at most 2 short items, only if they would change care for a potentially serious problem
+- severity: HIGH if acting on the wrong version could harm the patient (e.g. drug allergy), else MEDIUM or LOW
 
-Return JSON only.
+Return ONLY this JSON:
+{{"contradictions": [{{"field_a": "...", "field_b": "...", "description": "under 20 words", "severity": "HIGH|MEDIUM|LOW"}}], "data_gaps": [], "consistency_score": "HIGH|MEDIUM|LOW", "notes": ""}}
 """)
 
 
@@ -196,6 +202,9 @@ def _parse_consistency_safe(raw: str, precheck: List[dict]) -> ConsistencyOutput
 
     data.setdefault("contradictions", [])
     data.setdefault("data_gaps", [])
+
+    # Rule-based findings are always kept, ahead of the LLM ones
+    data["contradictions"] = precheck + [c for c in data["contradictions"] if isinstance(c, dict)]
 
     # Deduplicate contradictions
     seen = set()
@@ -257,7 +266,7 @@ def run_consistency(llm, structured_data: dict) -> ConsistencyOutput:
         description=CONSISTENCY_TASK_PROMPT.format(
             precheck_findings=precheck_str,
             structured_input=json.dumps(compact),
-            original_text=original_text[:500]
+            original_text=original_text
         ),
         expected_output="JSON",
         agent=agent,

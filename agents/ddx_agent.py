@@ -40,7 +40,11 @@ RULES:
 - chest pain + any of (age>50, smoking, diabetes, hypertension) → ACS probability MUST be HIGH unless strong alternative diagnosis present
 - Never assign MEDIUM to ACS when 2+ cardiac risk factors present
 - Always return 3–5 diagnoses regardless of data quality
-- Rank by RISK = severity × probability. Life-threats first.
+- FIRST decide if the input contains emergency features (e.g. cardiac-type chest pain, breathlessness, altered consciousness, weakness on one side, neck stiffness, heavy bleeding, abnormal vitals, envenomation, sudden worst-ever pain)
+- Emergency features present → rank by severity × probability, life-threats first
+- NO emergency features → rank by likelihood. Everyday conditions first (e.g. common cold, gastritis/acidity, migraine, UTI, gastroenteritis, sprain, allergy)
+- Without emergency features, list a serious condition only if the input genuinely suggests it, ranked last with LOW probability
+- Use original_text for detail such as location, character and triggers of a symptom
 - Severity: CRITICAL/HIGH/MODERATE/LOW (danger, not probability)
 - Probability: HIGH/MEDIUM/LOW (based ONLY on input data)
 - Reasoning format: 'field:value + field:value' (≥2 fields, exact input terms)
@@ -76,7 +80,7 @@ DDX_ALLOWED_KEYS = {
     "age", "sex", "symptoms", "vitals",
     "conditions", "medications", "habits",
     "history", "timeline", "data_quality",
-    "missing_fields", "priority_hint"
+    "missing_fields", "priority_hint", "original_text"
 }
 
 
@@ -85,7 +89,7 @@ DDX_ALLOWED_KEYS = {
 # =============================
 
 _ddx_cache = {}
-CACHE_VERSION = "v1"
+CACHE_VERSION = "v2"
 
 
 def _cache_key(data: dict) -> str:
@@ -141,6 +145,9 @@ def build_ddx_task(agent: Agent, structured_input: dict) -> Task:
 # =============================
 
 def parse_ddx_safe(raw) -> DDxOutput:
+    # CrewAI returns the validated model directly when output_pydantic is set
+    if isinstance(raw, DDxOutput):
+        return raw
     raw_text = getattr(raw, "raw", None) or getattr(raw, "output", None) or str(raw)
     cleaned = re.sub(r"```(?:json)?|```", "", raw_text).strip()
     cleaned = re.sub(r',\s*([}\]])', r'\1', cleaned)   # trailing commas

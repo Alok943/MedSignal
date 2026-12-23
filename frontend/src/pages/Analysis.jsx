@@ -4,48 +4,63 @@ import TopNavBar from '../components/TopNavBar';
 import Footer from '../components/Footer';
 import { track } from '@vercel/analytics';
 
-const DEMO_RESULT = {
-    severity: 'CRITICAL',
-    headline: 'Possible Heart Attack (Acute Coronary Syndrome)',
-    subheadline: 'High-risk cardiac features present — urgent evaluation required',
-    dataQuality: 'HIGH',
-    dataQualityNote: '(complete vitals + history present)',
-    redFlags: [
-        'Severe chest pain in high-risk patient (diabetes + smoking).',
-        'Symptoms consistent with Acute Coronary Syndrome (heart attack risk).',
-    ],
-    differential: [
+const MAX_INPUT_LENGTH = 2000;
+
+const SAMPLE_CASE = "55 year old male, severe chest pain, diabetic, smoker.";
+
+// A saved backend response for SAMPLE_CASE, shown before the first analysis
+const SAMPLE_RESPONSE = {
+    "severity": "CRITICAL",
+    "red_flags": [
         {
-            rank: '01',
-            condition: 'Acute Coronary Syndrome (Heart Attack)',
-            reasoning: 'chest pain + diabetes + smoking (classic high-risk pattern)',
-            probability: 'VERY LIKELY',
-            probColor: '#ED1C24',
-            border: '#ED1C24'
+            "severity": "CRITICAL",
+            "flag": "Probable ACS",
+            "reasoning": "Chest symptoms + cardiac risk factors",
+            "confidence": 0.85
         },
         {
-            rank: '02',
-            condition: 'Pulmonary Embolism',
-            reasoning: 'chest pain with risk factors',
-            probability: 'POSSIBLE',
-            probColor: '#f97316',
-            border: '#f97316'
+            "severity": "MEDIUM",
+            "flag": "Missing key data (duration, onset)",
+            "reasoning": "Critical clinical data absent for risk stratification",
+            "confidence": 0.85
+        }
+    ],
+    "differential": [
+        {
+            "condition": "Acute Coronary Syndrome",
+            "probability": "HIGH",
+            "reasoning": "symptoms:severe chest pain + age:55 + conditions:diabetes + habits:smoker"
         },
         {
-            rank: '03',
-            condition: 'Gastric / Acid Reflux',
-            reasoning: 'chest discomfort alternative cause',
-            probability: 'LESS LIKELY',
-            probColor: '#fbbf24',
-            border: '#fbbf24'
+            "condition": "Aortic Dissection",
+            "probability": "LOW",
+            "reasoning": "symptoms:severe chest pain + age:55"
         },
+        {
+            "condition": "Pulmonary Embolism",
+            "probability": "LOW",
+            "reasoning": "symptoms:severe chest pain + age:55"
+        },
+        {
+            "condition": "Esophageal Spasm",
+            "probability": "LOW",
+            "reasoning": "symptoms:severe chest pain + age:55"
+        }
     ],
-    actions: [
-        'Immediate ECG and cardiac monitoring.',
-        'Check troponin levels urgently.',
-        'Do not delay cardiology evaluation.',
+    "recommendations": [
+        "Initiate ACS protocol immediately.",
+        "Obtain immediate 12-lead ECG and serial troponin levels.",
+        "Obtain exact pain onset and duration from the patient.",
+        "Urgent cardiology consultation for severe chest pain in a diabetic smoker."
     ],
-    missing: ['medication history', 'symptom duration'],
+    "data_quality": "MEDIUM",
+    "consistency_notes": [
+        "Missing: chest pain onset",
+        "Missing: pain duration"
+    ],
+    "disclaimer": "Decision support only. Not a diagnosis.",
+    "timestamp": "2026-12-23T17:38:54.269053+00:00",
+    "requires_verification": false
 };
 
 const AGENTS = [
@@ -101,9 +116,16 @@ function AgentRow({ agent, status }) {
 function transformApiResponse(data) {
     if (!data) return null;
 
-    const probColor = { HIGH: '#ED1C24', MEDIUM: '#f97316', LOW: '#fbbf24' };
     const topCondition = data.differential?.[0]?.condition || 'Unknown';
     const sev = data.severity || 'UNKNOWN';
+    // Probability is how likely it is, not how dangerous, so only use alarm colors for urgent cases
+    const probColor = sev === 'CRITICAL' || sev === 'HIGH'
+        ? { HIGH: '#ED1C24', MEDIUM: '#f97316', LOW: '#fbbf24' }
+        : { HIGH: '#3cd7ff', MEDIUM: '#a2e7ff', LOW: '#8991a2' };
+    const notes = data.consistency_notes || [];
+    const pick = prefix => notes.filter(n => n.startsWith(prefix)).map(n => n.slice(prefix.length).trim());
+    const contradictions = pick('Contradiction:');
+    const missing = pick('Missing:');
 
     return {
         severity: sev,
@@ -112,32 +134,36 @@ function transformApiResponse(data) {
             ? 'Critical risk detected — urgent evaluation required'
             : sev === 'HIGH'
                 ? 'High-risk features present — prompt evaluation needed'
-                : 'Risk factors identified — clinical review recommended',
+                : sev === 'LOW'
+                    ? 'No warning signs found — likely a common condition'
+                    : 'Risk factors identified — clinical review recommended',
         dataQuality: data.data_quality || 'UNKNOWN',
-        dataQualityNote: data.consistency_notes?.length
-            ? `(${data.consistency_notes.length} consistency issue(s) found)`
-            : '(based on available data)',
-        redFlags: data.red_flags || [], // backend sends snake_case
+        dataQualityNote: contradictions.length
+            ? '(conflicting information found)'
+            : missing.length ? `(${missing.length} detail${missing.length > 1 ? 's' : ''} missing)` : '(no gaps found)',
+        // Missing data has its own panel
+        redFlags: (data.red_flags || []).filter(f => !/^missing/i.test(f.flag)),
         differential: data.differential?.map((d, i) => ({
             rank: String(i + 1).padStart(2, '0'),
             condition: d.condition,
             reasoning: d.reasoning,
             probability: d.probability,
-            probColor: probColor[d.probability] || '#fbbf24',
-            border: probColor[d.probability] || '#fbbf24',
+            probColor: probColor[d.probability] || '#8991a2',
+            border: probColor[d.probability] || '#8991a2',
         })) || [],
         actions: data.recommendations || [],
-        missing: data.consistency_notes?.length
-            ? data.consistency_notes
-            : ['No major data gaps detected'],
-        requires_verification: data.requires_verification || false,
+        missing,
+        contradictions,
+        questions: data.follow_up_questions || [],
+        timestamp: data.timestamp,
+        disclaimer: data.disclaimer,
+        requiresVerification: data.requires_verification || false,
     };
 }
 
 export default function Analysis() {
     const [caseText, setCaseText] = useState(() =>
-        sessionStorage.getItem('medsignal_case') ||
-        'Pt presents with acute tearing chest pain radiating to back. BP 180/110 right arm, 140/90 left arm. Diaphoretic. History of HTN, smoking.'
+        sessionStorage.getItem('medsignal_case') || SAMPLE_CASE
     );
 
     useEffect(() => {
@@ -149,10 +175,14 @@ export default function Analysis() {
     });
     const [result, setResult] = useState(null);
     const [loading, setLoading] = useState(false);
+    const [error, setError] = useState('');
+    const [answers, setAnswers] = useState({});
 
-    async function runAnalysis() {
+    async function runAnalysis(caseText) {
         if (!caseText.trim() || loading) return;
+        setAnswers({});
         setResult(null);
+        setError('');
         setLoading(true);
         setAgentStatuses({ intake: 'PROCESSING', ddx: 'IDLE', redflag: 'IDLE', consist: 'IDLE', summary: 'IDLE' });
 
@@ -168,6 +198,12 @@ export default function Analysis() {
                 body: JSON.stringify({ case: caseText }),
             });
 
+            if (!response.ok) {
+                const body = await response.json().catch(() => null);
+                throw new Error(typeof body?.detail === 'string' ? body.detail : 'Analysis failed. Please try again.');
+            }
+
+            let gotResult = false;
             const reader = response.body.getReader();
             const decoder = new TextDecoder();
             let buffer = '';
@@ -192,10 +228,11 @@ export default function Analysis() {
                             [data.agent]: data.status === 'PROCESSING' ? 'PROCESSING' : 'COMPLETED'
                         }));
                     }
+                    if (eventType === 'error') {
+                        throw new Error(data.message);
+                    }
                     if (eventType === 'result') {
-                        if (data) {
-                            setResult(transformApiResponse(data));
-                        }
+                        gotResult = true;
                         const duration = Date.now() - startTime;
                         track('analyze_completed', {
                             severity: data.severity,
@@ -203,22 +240,57 @@ export default function Analysis() {
                             data_quality: data.data_quality,
                             duration_ms: duration,
                         });
-                        setResult(transformApiResponse(data));
+                        setResult({ ...transformApiResponse(data), caseText });
                     }
                 }
             }
+            if (!gotResult) throw new Error('The connection ended early. Please try again.');
         } catch (err) {
             track('analyze_failed');
             console.error("Stream failed:", err);
             setResult(null);
+            setError(err instanceof TypeError ? 'Could not reach the server. Please try again.' : err.message);
             setAgentStatuses({ intake: 'IDLE', ddx: 'IDLE', redflag: 'IDLE', consist: 'IDLE', summary: 'IDLE' });
         } finally {
             setLoading(false);
         }
     }
 
-    const r = (result && result.severity) ? result : DEMO_RESULT;
-    console.log("FINAL R:", r);
+    const answered = (result?.questions || []).filter(q => answers[q]?.trim());
+    const updatedCase = answered.length
+        ? `${result.caseText.trim()}\n\n${answered.map(q => `Q: ${q}\nA: ${answers[q].trim()}`).join('\n')}`
+        : '';
+    const updateTooLong = updatedCase.length > MAX_INPUT_LENGTH;
+
+    function submitAnswers(e) {
+        e.preventDefault();
+        if (!updatedCase || updateTooLong) return;
+        setCaseText(updatedCase);
+        runAnalysis(updatedCase);
+    }
+
+    function exportReport() {
+        const lines = [
+            'MEDSIGNAL REPORT', result.timestamp, '',
+            `Case: ${result.caseText}`, '',
+            `Severity: ${result.severity}`, `Data quality: ${result.dataQuality}`, '',
+            'Red flags:', ...(result.redFlags.length ? result.redFlags.map(f => `- [${f.severity}] ${f.flag}: ${f.reasoning}`) : ['- None found']), '',
+            'Differential diagnosis:', ...result.differential.map(d => `${d.rank}. ${d.condition} (${d.probability}): ${d.reasoning}`), '',
+            'Recommended actions:', ...result.actions.map((a, i) => `${i + 1}. ${a}`), '',
+            ...(result.contradictions.length ? ['Conflicting information:', ...result.contradictions.map(c => `- ${c}`), ''] : []),
+            ...(result.missing.length ? ['Missing information:', ...result.missing.map(m => `- ${m}`), ''] : []),
+            result.disclaimer,
+        ];
+        const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/plain' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'medsignal-report.txt';
+        link.click();
+        URL.revokeObjectURL(url);
+    }
+
+    const showSample = !result && !loading && !error;
+    const r = result || transformApiResponse(SAMPLE_RESPONSE);
     const severityConfig = {
         CRITICAL: { color: '#ffb4ab', border: 'rgba(255,180,171,0.6)', shadow: 'rgba(255,180,171,0.1)', label: 'CRITICAL' },
         HIGH: { color: '#f97316', border: 'rgba(249,115,22,0.6)', shadow: 'rgba(249,115,22,0.1)', label: 'HIGH RISK' },
@@ -238,7 +310,7 @@ export default function Analysis() {
             <main style={{
                 position: 'relative', zIndex: 1, maxWidth: '1440px', margin: '0 auto',
                 padding: '88px 24px 24px', display: 'grid',
-                gridTemplateColumns: '400px 1fr', gap: '16px', minHeight: '100vh'
+                gridTemplateColumns: 'minmax(260px, 400px) minmax(0, 1fr)', gap: '16px', minHeight: '100vh'
             }}>
 
                 {/* LEFT COLUMN */}
@@ -256,6 +328,7 @@ export default function Analysis() {
                         <textarea
                             value={caseText}
                             onChange={e => setCaseText(e.target.value)}
+                            maxLength={MAX_INPUT_LENGTH}
                             placeholder="Enter clinical notes, vitals, or patient history here..."
                             style={{
                                 width: '100%', height: '180px', background: 'rgba(0,20,42,0.8)',
@@ -266,7 +339,7 @@ export default function Analysis() {
                             }}
                         />
                         <button className="btn-primary"
-                            onClick={runAnalysis}
+                            onClick={() => runAnalysis(caseText)}
                             disabled={loading}
                             style={{
                                 width: '100%', marginTop: '12px', padding: '12px',
@@ -328,6 +401,63 @@ export default function Analysis() {
                         )}
                     </AnimatePresence>
 
+                    {!result && (
+                        <div className="panel" role={error ? 'alert' : 'status'} style={{
+                            padding: '16px', borderLeft: `2px solid ${error ? '#ED1C24' : '#00d2fd'}`,
+                            fontFamily: "'JetBrains Mono',monospace", fontSize: '13px', color: 'var(--text)'
+                        }}>
+                            {error || (loading
+                                ? 'Analyzing. This usually takes about 5 seconds.'
+                                : 'SAMPLE RESULT: this is an example, not your case. Press Analyze to get your own.')}
+                        </div>
+                    )}
+
+                    {(result || showSample) && (<>
+                    {result?.questions.length > 0 && (
+                        <form className="panel" onSubmit={submitAnswers} style={{
+                            padding: '16px', borderLeft: '2px solid #00d2fd',
+                            fontFamily: "'JetBrains Mono',monospace", fontSize: '13px', color: 'var(--text)',
+                            display: 'flex', flexDirection: 'column', gap: '12px'
+                        }}>
+                            <div className="label-caps" style={{ color: '#00d2fd' }}>A few details could improve this result</div>
+                            <div style={{ fontSize: '11px', color: '#8991a2' }}>
+                                {result.severity === 'CRITICAL' || result.severity === 'HIGH'
+                                    ? 'If this is happening now, get medical help first. Do not wait to answer these.'
+                                    : 'Optional. Answer any you can, then update the result.'}
+                            </div>
+                            {result.questions.map(q => (
+                                <label key={q} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                    {q}
+                                    <input
+                                        type="text"
+                                        maxLength={200}
+                                        value={answers[q] || ''}
+                                        onChange={e => setAnswers(prev => ({ ...prev, [q]: e.target.value }))}
+                                        style={{
+                                            background: 'rgba(0,20,42,0.8)', border: '1px solid rgba(31,54,81,0.8)',
+                                            color: 'var(--text)', fontFamily: 'inherit', fontSize: '13px', padding: '8px'
+                                        }}
+                                    />
+                                </label>
+                            ))}
+                            {updateTooLong && <div role="alert" style={{ color: '#f97316' }}>Your case and answers are over {MAX_INPUT_LENGTH} characters. Please shorten them.</div>}
+                            <button type="submit" className="btn-primary" disabled={!updatedCase || updateTooLong}
+                                style={{ alignSelf: 'flex-start', padding: '10px 16px', opacity: !updatedCase || updateTooLong ? 0.5 : 1 }}>
+                                UPDATE RESULT
+                            </button>
+                        </form>
+                    )}
+
+                    {r.requiresVerification && (
+                        <div className="panel" role="alert" style={{
+                            padding: '16px', borderLeft: '2px solid #f97316',
+                            fontFamily: "'JetBrains Mono',monospace", fontSize: '13px', color: 'var(--text)'
+                        }}>
+                            <div className="label-caps" style={{ color: '#f97316', marginBottom: '8px' }}>Conflicting information: verify with the patient</div>
+                            {r.contradictions.map(c => <div key={c}>— {c}</div>)}
+                        </div>
+                    )}
+
                     {/* Red Flags */}
                     <div className="panel" style={{ padding: '16px', borderLeft: '2px solid #ED1C24' }}>
                         <div className="label-caps" style={{
@@ -339,7 +469,8 @@ export default function Analysis() {
                         </div>
                         
                         <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                            {(r.red_flags || r.redFlags)?.map((f, i) => (
+                            {r.redFlags.length === 0 && <li style={{ fontSize: '13px', color: '#8991a2' }}>None found</li>}
+                            {r.redFlags.map((f, i) => (
                                 <li key={i} style={{
                                     display: 'flex',
                                     alignItems: 'flex-start',
@@ -350,7 +481,11 @@ export default function Analysis() {
                                 }}>
                                     <span style={{ color: '#ED1C24', fontWeight: 700, fontSize: '18px', lineHeight: 1 }}>—</span>
                                     <span style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: '13px', color: 'var(--text)' }}>
-                                        {typeof f === 'string' ? f : f.flag}
+                                        <span style={{ fontWeight: 700 }}>{f.flag}</span>
+                                        <span style={{ color: severityConfig[f.severity]?.color, fontSize: '10px', marginLeft: '8px' }}>
+                                            {f.severity} · {Math.round(f.confidence * 100)}% CONFIDENCE
+                                        </span>
+                                        <span style={{ display: 'block', fontSize: '11px', color: '#8991a2', marginTop: '4px', lineHeight: 1.5 }}>{f.reasoning}</span>
                                     </span>
                                 </li>
                             ))}
@@ -376,10 +511,9 @@ export default function Analysis() {
                         }}>
                             <thead>
                                 <tr>
-                                    <th style={{ width: '8%', textAlign: 'left', padding: '4px 8px', color: '#8991a2' }}>RANK</th>
-                                    <th style={{ width: '52%', textAlign: 'left', padding: '4px 8px', color: '#8991a2' }}>Condition & Reasoning</th>
-                                    <th style={{ width: '20%', textAlign: 'right', padding: '4px 8px', color: '#8991a2' }}>Probability</th>
-                                    <th style={{ width: '20%', textAlign: 'right', padding: '4px 8px', color: '#8991a2' }}>Action</th>
+                                    <th style={{ width: '64px', textAlign: 'left', padding: '4px 8px', color: '#8991a2' }}>RANK</th>
+                                    <th style={{ textAlign: 'left', padding: '4px 8px', color: '#8991a2' }}>Condition & Reasoning</th>
+                                    <th style={{ width: '120px', textAlign: 'right', padding: '4px 8px', color: '#8991a2' }}>Probability</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -389,7 +523,7 @@ export default function Analysis() {
                                         verticalAlign: 'middle' // CHANGED: fixes uneven row alignment
                                     }}>
                                         <td style={{
-                                            width: '8%',
+                                            width: '64px',
                                             padding: '16px 12px',
                                             borderLeft: `4px solid ${d.border}`,
                                             fontWeight: 700,
@@ -399,7 +533,6 @@ export default function Analysis() {
                                             {d.rank}
                                         </td>
                                         <td style={{
-                                            width: '52%',
                                             padding: '16px 12px',
                                             verticalAlign: 'middle'
                                         }}>
@@ -421,7 +554,7 @@ export default function Analysis() {
                                             </div>
                                         </td>
                                         <td style={{
-                                            width: '20%',
+                                            width: '120px',
                                             padding: '16px 12px',
                                             textAlign: 'right',
                                             verticalAlign: 'middle'
@@ -431,45 +564,6 @@ export default function Analysis() {
                                                 color: d.probColor
                                             }}>
                                                 {d.probability}
-                                            </div>
-                                        </td>
-                                        <td style={{
-                                            width: '20%',
-                                            padding: '16px 12px',
-                                            textAlign: 'right',
-                                            verticalAlign: 'middle'
-                                        }}>
-                                            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                                                {d.rank === '01' ? (
-                                                    <button style={{
-                                                        background: '#00d2fd',
-                                                        color: '#000f22',
-                                                        fontFamily: "'JetBrains Mono',monospace",
-                                                        fontWeight: 700,
-                                                        fontSize: '10px',
-                                                        letterSpacing: '0.1em',
-                                                        textTransform: 'uppercase',
-                                                        padding: '6px 12px',
-                                                        border: 'none',
-                                                        cursor: 'pointer'
-                                                    }}>
-                                                        VIEW PROTOCOL
-                                                    </button>
-                                                ) : (
-                                                    <button style={{
-                                                        background: 'transparent',
-                                                        border: '1px solid rgba(31,54,81,0.8)',
-                                                        color: '#8991a2',
-                                                        fontFamily: "'JetBrains Mono',monospace",
-                                                        fontSize: '10px',
-                                                        letterSpacing: '0.08em',
-                                                        textTransform: 'uppercase',
-                                                        padding: '4px 10px',
-                                                        cursor: 'pointer'
-                                                    }}>
-                                                        Why this diagnosis
-                                                    </button>
-                                                )}
                                             </div>
                                         </td>
                                     </tr>
@@ -517,7 +611,7 @@ export default function Analysis() {
                                 fontFamily: "'JetBrains Mono',monospace", fontSize: '12px',
                                 color: 'var(--text)', display: 'flex', flexDirection: 'column', gap: '4px'
                             }}>
-                                {r.missing?.map(m => <div key={m}>— {m}</div>)}
+                                {r.missing.length ? r.missing.map(m => <div key={m}>— {m}</div>) : 'Nothing important missing'}
                             </div>
                         </div>
                     </div>
@@ -534,10 +628,10 @@ export default function Analysis() {
                             SYSTEM GENERATED ANALYSIS. AI INFERENCES DO NOT CONSTITUTE FINAL MEDICAL ADVICE.
                             CLINICAL CORRELATION AND PHYSICIAN JUDGMENT ARE REQUIRED BEFORE INITIATING TREATMENT PROTOCOLS.
                         </p>
-                        <button style={{
+                        <button onClick={exportReport} disabled={!result} style={{
                             flexShrink: 0, background: 'transparent', border: '1px solid #8991a2',
                             color: '#8991a2', fontFamily: "'JetBrains Mono',monospace", fontWeight: 700, fontSize: '10px',
-                            letterSpacing: '0.1em', textTransform: 'uppercase', padding: '8px 16px', cursor: 'pointer',
+                            letterSpacing: '0.1em', textTransform: 'uppercase', padding: '8px 16px', cursor: result ? 'pointer' : 'not-allowed', opacity: result ? 1 : 0.4,
                             display: 'flex', alignItems: 'center', gap: '6px', transition: 'text-shadow 0.2s'
                         }}
                             onMouseEnter={e => e.currentTarget.style.textShadow = '0 0 8px rgba(188,199,217,0.9)'}
@@ -546,6 +640,7 @@ export default function Analysis() {
                             Export Report
                         </button>
                     </div>
+                    </>)}
                 </section>
             </main>
 

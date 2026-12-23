@@ -3,9 +3,8 @@ import React from 'react';
 export default function ComparisonTable() {
   const rows = [
     { label: 'Architecture', std: 'Single LLM', med: 'Multi-Agent System (Parallel Analysis)' },
-    { label: 'Hallucination Risk', std: <span className="text-primary-container">High (Generative)</span>, med: <span className="text-secondary-fixed-dim">Zero-Tolerance (Medical Rule Verification)</span>, highlight: true },
+    { label: 'Hallucination Risk', std: <span className="text-primary-container">High (Generative)</span>, med: <span className="text-secondary-fixed-dim">Reduced (32 fixed medical rules)</span>, highlight: true },
     { label: 'Data Verification', std: 'Static Training', med: 'Live Drug Interaction Checks' },
-    { label: 'Hardware', std: 'Generic Cloud', med: <span className="text-secondary-fixed-dim font-bold tracking-widest">High-Speed AMD Performance</span>, highlight: true },
   ];
 
   return (

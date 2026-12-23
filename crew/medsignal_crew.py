@@ -1,13 +1,13 @@
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FutureTimeout
-from typing import Tuple, Optional, List
+from typing import Callable, Optional, List
 
 from agents.ddx_agent import get_ddx_agent, run_ddx, DDxOutput
 from agents.red_flag_agent import run_red_flags, RedFlagOutput, RedFlagItem, _apply_consistency_adjustment
 from agents.consistency_agent import run_consistency, ConsistencyOutput
 from agents.summary_agent import run_summary, FinalReport
 from tools.rule_engine import run_hard_rules, RuleMatch
-from tools.openfda_tool import check_all_interactions, DrugInteractionResult
+from tools.openfda_tool import check_all_interactions
 
 from typing import Literal, cast
 
@@ -33,69 +33,51 @@ def _run_red_flag_worker(
     llm,
     structured_data: dict,
     rule_matches: List[RuleMatch],
-    fda_interactions: List[DrugInteractionResult],
-    consistency_result: ConsistencyOutput
 ) -> RedFlagOutput:
-    return run_red_flags(
-        llm,
-        structured_data,
-        rule_matches,
-        fda_interactions,
-        consistency_result
-    )
+    fda_interactions = check_all_interactions(structured_data.get("medications", []))
+    # Consistency runs at the same time, so its adjustment is applied after both finish
+    return run_red_flags(llm, structured_data, rule_matches, fda_interactions)
 
 def _run_consistency_worker(llm, structured_data: dict) -> ConsistencyOutput:
     return run_consistency(llm, structured_data)
 
-def run_pre_analysis(structured_data: dict) -> Tuple[List[RuleMatch], List[DrugInteractionResult]]:
-    logger.debug("Running hard rules...")
+def run_medsignal_crew(
+    llm,
+    structured_data: dict,
+    on_status: Callable[[str, str], None] = lambda agent, status: None,
+) -> FinalReport:
+    # Stage 1: Hard rules (instant, no LLM)
     rule_matches = run_hard_rules(structured_data)
-    logger.debug(f"Rules triggered: {len(rule_matches)}")
 
-    logger.debug("Checking OpenFDA...")
-    medications = structured_data.get("medications", [])
-    fda_interactions = check_all_interactions(medications) # FIXED
-    logger.debug(f"FDA interactions found: {len(fda_interactions)}")
-
-    return rule_matches, fda_interactions
-
-def run_medsignal_crew(llm, structured_data: dict) -> FinalReport:
-    # Stage 1: Pre-analysis
-    rule_matches, fda_interactions = run_pre_analysis(structured_data)
-
-    # Stage 2: Consistency FIRST
-    logger.debug("Running consistency agent...")
-    consistency_result = _run_consistency_worker(llm, structured_data)
-
-    # Stage 3: Parallel execution
+    # Stage 2: Consistency, DDx and Red Flag in parallel
     logger.debug("Starting parallel agent execution...")
     ddx_result: Optional[DDxOutput] = None
     red_flag_result: Optional[RedFlagOutput] = None
+    consistency_result: Optional[ConsistencyOutput] = None
 
-    with ThreadPoolExecutor(max_workers=2) as executor:
+    with ThreadPoolExecutor(max_workers=3) as executor:
         futures = {
             executor.submit(_run_ddx_worker, llm, structured_data): "ddx",
-            executor.submit(
-                _run_red_flag_worker,
-                llm,
-                structured_data,
-                rule_matches,
-                fda_interactions,
-                consistency_result
-            ): "red_flag",
+            executor.submit(_run_red_flag_worker, llm, structured_data, rule_matches): "redflag",
+            executor.submit(_run_consistency_worker, llm, structured_data): "consist",
         }
+        for label in futures.values():
+            on_status(label, "PROCESSING")
 
         try:
-            for future in as_completed(futures, timeout=15): # FIXED: added timeout
+            for future in as_completed(futures, timeout=45):
                 label = futures[future]
                 try:
-                    result = future.result(timeout=14)
+                    result = future.result()
                     if label == "ddx":
                         ddx_result = result
-                    elif label == "red_flag":
+                    elif label == "redflag":
                         red_flag_result = result
+                    else:
+                        consistency_result = result
                 except Exception as e:
                     logger.error(f"{label} agent failed: {e}", exc_info=True)
+                on_status(label, "COMPLETED")
         except FutureTimeout:
             logger.error("Parallel execution timed out")
 
@@ -136,16 +118,24 @@ def run_medsignal_crew(llm, structured_data: dict) -> FinalReport:
                 llm_flags_added=0,
                 fda_confirmed_count=0
             )
-            # FIXED: apply consistency even in fallback
-            red_flag_result = _apply_consistency_adjustment(
-                red_flag_result, consistency_result
+
+        if consistency_result is None:
+            consistency_result = ConsistencyOutput(
+                consistency_score="MEDIUM", notes="Consistency agent failed"
             )
+
+    # Stage 3: Adjust red flags using the consistency findings
+    red_flag_result = _apply_consistency_adjustment(red_flag_result, consistency_result)
+    if red_flag_result.red_flags:
+        red_flag_result.overall_severity = red_flag_result.red_flags[0].severity
 
     # Stage 4: Summary
     logger.debug("Running summary agent...")
+    on_status("summary", "PROCESSING")
     final_report = run_summary(
         llm, structured_data, ddx_result, red_flag_result, consistency_result
     )
 
+    on_status("summary", "COMPLETED")
     logger.debug(f"Pipeline complete. Final severity: {final_report.severity}")
     return final_report

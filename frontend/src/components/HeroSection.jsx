@@ -1,6 +1,10 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
+import useBackendStatus from '../useBackendStatus';
 
 export default function HeroSection() {
+  const navigate = useNavigate();
+  const { state, model } = useBackendStatus();
   return (
     <section className="px-margin py-16 max-w-container-max mx-auto border-b border-surface-container-high/50">
       <div className="grid grid-cols-1 md:grid-cols-12 gap-gutter items-center">
@@ -8,7 +12,7 @@ export default function HeroSection() {
         <div className="col-span-1 md:col-span-6 flex flex-col gap-6 pr-0 md:pr-12">
           <div className="flex items-center gap-2 text-[#00d4ff] font-label-caps text-label-caps">
             <span className="w-2 h-2 bg-[#00d4ff] rounded-full animate-pulse shadow-[0_0_8px_#3cd7ff]"></span>
-            SYSTEM ONLINE // AMD INSTINCT READY
+            {{ online: `SYSTEM ONLINE // ${model}`, offline: 'BACKEND OFFLINE', checking: 'CONNECTING...' }[state]}
           </div>
           <h1 className="font-display-lg text-display-lg text-on-surface uppercase leading-none">
             Detects Critical Risks Before They're Missed
@@ -26,13 +30,13 @@ Missed heart attacks, strokes, or severe infections can be fatal within hours.<b
           <div className="flex flex-wrap gap-4 pt-6">
             
             {/* FIXED BUTTON 1: Text glow only on hover/active, no box shadow */}
-            <button className="bg-[#ED1C24] text-white font-label-caps text-[13px] px-8 py-4 uppercase transition-all duration-300 flex items-center gap-2 tracking-wider hover:[text-shadow:0_0_10px_rgba(255,255,255,0.8)] active:[text-shadow:0_0_15px_rgba(255,255,255,1)]">
+            <button onClick={() => navigate('/analysis')} className="bg-[#ED1C24] text-white font-label-caps text-[13px] px-8 py-4 uppercase transition-all duration-300 flex items-center gap-2 tracking-wider hover:[text-shadow:0_0_10px_rgba(255,255,255,0.8)] active:[text-shadow:0_0_15px_rgba(255,255,255,1)]">
               Run Emergency Case
               <span className="material-symbols-outlined text-[18px]">arrow_right_alt</span>
             </button>
             
             {/* FIXED BUTTON 2: Text glow only on hover/active, no box shadow */}
-            <button className="bg-[#0f1e35] border border-[#00d4ff]/50 text-[#00d4ff] font-label-caps text-[13px] px-8 py-4 uppercase transition-all duration-300 flex items-center gap-2 tracking-wider hover:bg-[#00d4ff]/10 hover:[text-shadow:0_0_10px_rgba(0,212,255,0.8)] active:[text-shadow:0_0_15px_rgba(0,212,255,1)]">
+            <button onClick={() => navigate('/demo')} className="bg-[#0f1e35] border border-[#00d4ff]/50 text-[#00d4ff] font-label-caps text-[13px] px-8 py-4 uppercase transition-all duration-300 flex items-center gap-2 tracking-wider hover:bg-[#00d4ff]/10 hover:[text-shadow:0_0_10px_rgba(0,212,255,0.8)] active:[text-shadow:0_0_15px_rgba(0,212,255,1)]">
               See Critical Detection in Action
               <span className="material-symbols-outlined text-[18px]">arrow_right_alt</span>
             </button>
@@ -114,7 +118,7 @@ Missed heart attacks, strokes, or severe infections can be fatal within hours.<b
             </div>
           </div>
           <p className="text-sm font-data-mono text-tertiary-fixed-dim text-center max-w-md px-4">
-            5 specialized agents analyze patient data in parallel — identifying dangerous symptoms,
+            5 specialized agents analyze patient data, three of them in parallel — identifying dangerous symptoms,
             checking drug interactions, validating consistency, and ranking conditions in real time.
           </p>
         </div>

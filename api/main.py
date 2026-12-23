@@ -12,6 +12,7 @@ import json
 from agents.intake_agent import run_intake
 from crew.medsignal_crew import run_medsignal_crew
 from agents.summary_agent import FinalReport
+from core.quota import consume_request, limit_message
 from pydantic import SecretStr
 
 load_dotenv()
@@ -19,38 +20,33 @@ import logging
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 # =============================
-# LLM Setup (AMD Developer Cloud)
+# LLM Setup
 # =============================
 from functools import lru_cache
 from crewai import LLM
 
+# Caps the size of every single LLM reply
+MAX_OUTPUT_TOKENS = int(os.getenv("MAX_OUTPUT_TOKENS", "2048"))
+MAX_INPUT_LENGTH = int(os.getenv("MAX_INPUT_LENGTH", "2000"))
+
 @lru_cache(maxsize=1)
 def get_llm():
-    provider = os.getenv("LLM_PROVIDER", "groq")
+    provider = os.getenv("LLM_PROVIDER", "google")
 
     if provider == "groq":
         return LLM(
             model=f"groq/{os.getenv('GROQ_MODEL', 'meta-llama/llama-4-scout-17b-16e-instruct')}",
             api_key=os.getenv("GROQ_API_KEY"),
             temperature=0.1,
-            max_tokens=1024,
+            max_tokens=MAX_OUTPUT_TOKENS,
         )
 
     elif provider == "google":
         return LLM(
-            model=f"gemini/{os.getenv('GOOGLE_MODEL', 'gemini-1.5-flash')}",
+            model=f"gemini/{os.getenv('GOOGLE_MODEL', 'gemini-3.5-flash-lite')}",
             api_key=os.getenv("GOOGLE_API_KEY"),
             temperature=0.1,
-            max_tokens=1024,
-        )
-
-    elif provider == "amd":
-        return LLM(
-            model=f"openai/{os.getenv('AMD_MODEL', 'meta-llama/Llama-3.1-8B-Instruct')}",
-            api_key=os.getenv("AMD_API_KEY"),
-            base_url=os.getenv("AMD_API_BASE", "https://api.inference.amd.com/v1"),
-            temperature=0.1,
-            max_tokens=1024,
+            max_tokens=MAX_OUTPUT_TOKENS,
         )
 
     elif provider == "lightning":
@@ -59,7 +55,7 @@ def get_llm():
             api_key=os.getenv("LIGHTNING_API_KEY"),
             base_url=os.getenv("LIGHTNING_API_BASE"),
             temperature=0.1,
-            max_tokens=1024,
+            max_tokens=MAX_OUTPUT_TOKENS,
         )
 
     else:
@@ -112,6 +108,7 @@ class AnalysisResponse(BaseModel):
     recommendations: List[str]
     data_quality: str
     consistency_notes: List[str] = Field(default_factory=list)
+    follow_up_questions: List[str] = Field(default_factory=list)
     disclaimer: str = "Decision support only. Not a diagnosis."
     timestamp: str
     requires_verification: bool = False # NEW
@@ -125,7 +122,7 @@ def _to_response(report: FinalReport) -> AnalysisResponse:
     requires_verification = any(
         "unreliable" in f.flag.lower()
         for f in report.red_flags
-    )
+    ) or any(n.startswith("Contradiction:") for n in report.consistency_notes)
 
     return AnalysisResponse(
         severity=report.severity,
@@ -149,9 +146,27 @@ def _to_response(report: FinalReport) -> AnalysisResponse:
         recommendations=report.recommendations,
         data_quality=report.data_quality,
         consistency_notes=report.consistency_notes,
+        follow_up_questions=report.follow_up_questions,
         timestamp=report.timestamp,
         requires_verification=requires_verification,  # ✅ FIXED
     )
+
+
+async def _accept_case(case: str) -> str:
+    """Validate the input size, then count it against the shared limit."""
+    case = case.strip()
+    if not case:
+        raise HTTPException(status_code=400, detail="Patient case description cannot be empty.")
+    if len(case) > MAX_INPUT_LENGTH:
+        raise HTTPException(status_code=413, detail=f"Input too long. Please keep it under {MAX_INPUT_LENGTH} characters.")
+    try:
+        allowed = await asyncio.to_thread(consume_request)
+    except Exception:
+        logger.error("Usage counter unavailable", exc_info=True)
+        raise HTTPException(status_code=503, detail="Service temporarily unavailable. Please try again shortly.")
+    if not allowed:
+        raise HTTPException(status_code=429, detail=limit_message())
+    return case
 
 
 # =============================
@@ -164,7 +179,7 @@ async def health_check():
     return {
         "status": "ONLINE",
         "agents_ready": True,
-        "gpu_status": "AMD Instinct MI300X Ready",
+        "model": get_llm().model.split("/")[-1],
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -172,11 +187,7 @@ async def health_check():
 @app.post("/analyze", response_model=AnalysisResponse)
 async def analyze_case(request: CaseRequest):
     """Main entry point (non-streaming, kept for compatibility)."""
-    case_text = request.case.strip()
-    if not case_text:
-        raise HTTPException(status_code=400, detail="Patient case description cannot be empty.")
-    if len(case_text) > 2000:
-        raise HTTPException(status_code=400, detail="Input too long")
+    case_text = await _accept_case(request.case)
     try:
         llm = get_llm()
         structured_data = await asyncio.to_thread(run_intake, llm, case_text)
@@ -196,25 +207,39 @@ async def analyze_case(request: CaseRequest):
 
 @app.post("/analyze/stream")
 async def analyze_stream(request: CaseRequest):
+    case_text = await _accept_case(request.case)
+
     async def event_generator():
+        try:
+            async for event in run_events():
+                yield event
+        except Exception as e:
+            logger.error(f"Stream error: {e}", exc_info=True)
+            yield f"event: error\ndata: {json.dumps({'message': 'Analysis failed. Please try again.'})}\n\n"
+
+    async def run_events():
         llm = get_llm()
         yield f"event: status\ndata: {json.dumps({'agent':'intake','status':'PROCESSING'})}\n\n"
-        structured = await asyncio.to_thread(run_intake, llm, request.case)
+        structured = await asyncio.to_thread(run_intake, llm, case_text)
         yield f"event: status\ndata: {json.dumps({'agent':'intake','status':'COMPLETED'})}\n\n"
 
         if "error" in structured or structured.get("data_quality") == "UNKNOWN":
             yield f"event: error\ndata: {json.dumps({'message': 'Intake failed. Please retry.'})}\n\n"
             return
-        for a in ['ddx','redflag','consist']:
-            yield f"event: status\ndata: {json.dumps({'agent':a,'status':'PROCESSING'})}\n\n"
 
-        final = await asyncio.to_thread(run_medsignal_crew, llm, structured)
+        # Agents run in worker threads and report here as each one starts and finishes
+        loop = asyncio.get_running_loop()
+        updates: asyncio.Queue = asyncio.Queue()
 
-        for a in ['ddx','redflag','consist']:
-            yield f"event: status\ndata: {json.dumps({'agent':a,'status':'COMPLETED'})}\n\n"
+        def on_status(agent, status):
+            loop.call_soon_threadsafe(updates.put_nowait, {"agent": agent, "status": status})
 
-        yield f"event: status\ndata: {json.dumps({'agent':'summary','status':'PROCESSING'})}\n\n"
-        yield f"event: status\ndata: {json.dumps({'agent':'summary','status':'COMPLETED'})}\n\n"
+        crew = asyncio.create_task(asyncio.to_thread(run_medsignal_crew, llm, structured, on_status))
+        crew.add_done_callback(lambda _: updates.put_nowait(None))
+        while (update := await updates.get()) is not None:
+            yield f"event: status\ndata: {json.dumps(update)}\n\n"
+        final = await crew
+
         yield f"event: result\ndata: {json.dumps(_to_response(final).model_dump())}\n\n"
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
@@ -225,10 +250,9 @@ async def intake_only(request: CaseRequest):
     Debug endpoint: runs only the intake agent.
     Returns structured JSON without running risk analysis.
     """
-    if not request.case.strip():
-        raise HTTPException(status_code=400, detail="Empty input.")
+    case_text = await _accept_case(request.case)
     try:
         llm = get_llm()
-        return await asyncio.to_thread(run_intake, llm, request.case)
+        return await asyncio.to_thread(run_intake, llm, case_text)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

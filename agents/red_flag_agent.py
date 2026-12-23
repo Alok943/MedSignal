@@ -59,8 +59,9 @@ STRUCTURED PATIENT DATA:
 TASK:
 1. Analyze symptom clusters, drug-disease interactions, and clinical context.
 2. Add ONLY new red flags not already listed above.
-3. Flag missing critical data as MEDIUM severity.
-4. Return ONLY valid JSON matching the schema.
+3. Flag missing critical data as MEDIUM severity, ONLY when symptoms could be serious.
+4. Common mild illness without warning signs (cold, acidity, typical migraine, simple UTI, minor sprain) → return an empty red_flags list. Do not invent risks.
+5. Return ONLY valid JSON matching the schema.
 
 OUTPUT FORMAT:
 {{
@@ -420,7 +421,7 @@ def _parse_red_flag_safe(raw: str, prefilled: List[dict]) -> RedFlagOutput:
     try:
         return RedFlagOutput.model_validate(data)
     except Exception as e:
-        logger.warning(f"[RED FLAG] LLM parse failed: {e}. Using prefilled only.")
+        logger.warning(f"[RED FLAG] LLM parse failed: {type(e).__name__}. Using prefilled only.")
         safe_flags = []
         for f in prefilled:
             try:
@@ -588,7 +589,6 @@ def run_red_flags(
 #    • Stateless, parallelizable
 #    • Low-token prompt (~300 tokens)
 #    • No sequential dependencies within agent
-#    • Fits AMD MI300X throughput requirements
 #
 #
 # CROSS-AGENT INTEGRATION EXPLAINED:

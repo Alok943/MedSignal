@@ -47,6 +47,7 @@ class FinalReport(BaseModel):
     recommendations: List[str]
     data_quality: str
     consistency_notes: List[str]
+    follow_up_questions: List[str] = Field(default_factory=list)
     disclaimer: str = "Decision support only. Not a diagnosis."
     timestamp: str
 
@@ -70,6 +71,8 @@ CONSISTENCY FINDINGS (from Consistency Agent):
 PATIENT DATA SUMMARY:
 {patient_summary}
 
+FINAL SEVERITY: {severity}
+
 TASK:
 Generate 3–6 specific, actionable clinical recommendations based on the above.
 
@@ -77,7 +80,18 @@ Rules for recommendations:
 
 - If consistency score is LOW, FIRST recommendation must be "Verify contradictory history"
 
-- Order strictly:
+- If FINAL SEVERITY is LOW or MEDIUM, this is likely a common illness. Give proportionate advice in this order:
+  (1) self-care or simple symptom relief for the top diagnosis
+  (2) a basic test only if it would change treatment
+  (3) when to see a doctor if not improving
+  (4) specific warning signs that need urgent care
+  Do NOT write "Initiate ... protocol", order urgent scans, or refer to specialists for LOW-probability diagnoses
+
+- Prescription medicines (antibiotics, triptans, etc.): say "Doctor may consider ...", never instruct to start them
+
+- Never recommend anticoagulant reversal unless active or life-threatening bleeding is present
+
+- If FINAL SEVERITY is HIGH or CRITICAL, order strictly:
   (1) immediate life-saving actions
   (2) investigations
   (3) data collection
@@ -103,9 +117,22 @@ Rules for recommendations:
 - Avoid unrelated diagnoses (e.g., TB without cough >2 weeks)
 
 - Keep each recommendation ≤ 15 words
+FOLLOW-UP QUESTIONS:
+- Ask the patient 0 to 3 short questions, ONLY if the answer could change the diagnosis, severity or advice
+- Priority: (1) contradictions, (2) the key danger signs for these symptoms if not mentioned
+  (e.g. fever + headache → stiff neck, confusion or rash; stomach pain → blood in vomit or stool),
+  (3) duration or onset, (4) medicines and allergies
+- Plain everyday words, one topic per question, at most 15 words
+- Never ask for something already in PATIENT'S OWN WORDS, or for test results
+- Return [] if the information is already enough
+
+PATIENT'S OWN WORDS:
+{original_text}
+
 Return valid JSON only:
 {{
-  "recommendations": ["Immediate ECG and troponin", "Hold clarithromycin pending cardiology review"]
+  "recommendations": ["Immediate ECG and troponin", "Hold clarithromycin pending cardiology review"],
+  "follow_up_questions": ["How long have you had the pain?"]
 }}
 """)
 
@@ -157,20 +184,21 @@ def _assemble_without_llm(
     # Pull missing fields from intake agent (most reliable source)
     for field in intake_data.get("missing_fields", [])[:3]:
         note = f"Missing: {field.replace('_', ' ').title()}"
-        if note not in consistency_notes:
+        if not any(field.replace('_', ' ') in n.lower() for n in consistency_notes):
             consistency_notes.append(note)
 
-    # Pull missing data flags from red flag agent (catches consolidated flags)
+    # Pull missing fields from the red flag agent's "Missing key data (duration, vitals)"
     for f in red_flags.red_flags:
-        flag_lower = f.flag.lower()
-        if flag_lower.startswith("missing"):
-        # Extract the field portion: "Missing key data (duration, vitals)" → "Key data: duration, vitals"
-            note = f"Missing: {f.flag[len('Missing: '):].strip()}" if ": " in f.flag else f.flag
-            if note not in consistency_notes:
-                consistency_notes.append(note)
-    
-    # 🔧 SAFETY: no red flags → LOW severity
-    if not rf_items:
+        found = re.match(r"missing key data \((.+)\)", f.flag, re.IGNORECASE)
+        for field in (found.group(1).split(", ") if found else []):
+            if not any(field in note.lower() for note in consistency_notes):
+                consistency_notes.append(f"Missing: {field.title()}")
+
+    # SAFETY: no red flags → LOW severity
+    # Flags that only say "missing data" don't make a mild illness risky, unless intake
+    # found data missing for a worrying symptom (chest pain, fever, breathlessness)
+    only_missing = all(f.flag.lower().startswith("missing") for f in rf_items)
+    if not rf_items or (only_missing and not intake_data.get("missing_fields")):
         severity = "LOW"
     else:
         severity = red_flags.overall_severity
@@ -272,8 +300,10 @@ def run_summary(
             differential=_fmt_ddx(ddx),
             consistency=_fmt_consistency(consistency),
             patient_summary=_fmt_patient_summary(intake_data),
+            severity=report.severity,
+            original_text=intake_data.get("original_text", ""),
         ),
-        expected_output='Valid JSON: {"recommendations": ["...", "..."]}',
+        expected_output='Valid JSON: {"recommendations": ["...", "..."], "follow_up_questions": ["..."]}',
         agent=agent,
     )
 
@@ -281,7 +311,6 @@ def run_summary(
     result = None
     for attempt in range(3):
         result = _run_with_timeout(crew, timeout=20)
-        logger.warning(f"Attempt {attempt+1} raw result: {repr(getattr(result, 'raw', None))}")
         if result is not None:
             raw_text = getattr(result, "raw", None) or ""
             if raw_text.strip() and raw_text.strip().lower() != "none":
@@ -318,12 +347,15 @@ def run_summary(
             raise ValueError("No JSON found in response")
 
         cleaned = json_match.group(0).strip()
-        logger.warning(f"Cleaned before json.loads: {repr(cleaned)}")
         recs_data = json.loads(cleaned)
         recs = recs_data.get("recommendations", [])[:6]
         report.recommendations = recs if recs else _fallback_recommendations(red_flags)
+        # One round only: don't keep asking once the patient has answered
+        if not re.search(r"(?m)^Q: ", intake_data.get("original_text", "")):
+            questions = recs_data.get("follow_up_questions") or []
+            report.follow_up_questions = [q.strip() for q in questions if isinstance(q, str) and q.strip()][:3]
     except Exception as e:
-        logger.warning(f"Rec parse failed: {e}. Using fallback.")
+        logger.warning(f"Rec parse failed: {type(e).__name__}. Using fallback.")
         report.recommendations = _fallback_recommendations(red_flags)
 
     logger.debug(f"Summary complete. Severity={report.severity}, Flags={len(report.red_flags)}")
@@ -392,7 +424,13 @@ def _fallback_recommendations(red_flags: RedFlagOutput) -> List[str]:
     recs = list(dict.fromkeys(recs))
 
     if not recs:
-        recs = ["Urgent clinical evaluation required"]
+        if red_flags.overall_severity in ("HIGH", "CRITICAL"):
+            recs = ["Urgent clinical evaluation required"]
+        else:
+            recs = [
+                "Rest, stay hydrated and monitor symptoms",
+                "See a doctor if symptoms persist or worsen",
+            ]
 
     return recs[:6]
 

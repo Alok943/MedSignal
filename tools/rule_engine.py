@@ -632,6 +632,13 @@ def run_hard_rules(structured_input: Dict) -> List[RuleMatch]:
         if not (r.flag == "Pulmonary TB Red Flag" and "cough" not in " ".join(data["symptoms"]))
     ]
 
+    # 🔧 FIX: Simple sprain — a twist with swelling alone is not a high fracture risk
+    for r in results:
+        if r.flag == "Occult Fracture Risk" and not match_any(
+            data["symptoms"], ["persistent pain", "tender", "bear weight", "unable to walk", "cannot walk", "can't walk", "limp"]
+        ):
+            r.severity = "MEDIUM"
+
     # 🔧 CONTROL: Cardiac emergencies dominate weaker risks
     has_acs = any(r.flag == "Probable ACS" for r in results)
 
