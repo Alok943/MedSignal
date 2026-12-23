@@ -65,8 +65,9 @@ flowchart TD
     E --> F
 
     F --> G["Clinical risk report"]
-    G -. "optional answers to<br/>follow-up questions" .-> A
 ```
+
+If details are missing, the report includes up to three optional follow-up questions. Answering them runs the analysis again with the new information.
 
 DDx, Red Flag, and Consistency run **concurrently**, not sequentially, so a full analysis usually takes 3 to 6 seconds.
 
