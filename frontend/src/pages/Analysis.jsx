@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import TopNavBar from '../components/TopNavBar';
 import Footer from '../components/Footer';
@@ -177,6 +177,14 @@ export default function Analysis() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [answers, setAnswers] = useState({});
+    const resultsRef = useRef(null);
+
+    // On small screens the result sits below the input, so bring it into view
+    useEffect(() => {
+        if ((result || error) && window.matchMedia('(max-width: 1023px)').matches) {
+            resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    }, [result, error]);
 
     async function runAnalysis(caseText) {
         if (!caseText.trim() || loading) return;
@@ -307,10 +315,9 @@ export default function Analysis() {
                 backgroundSize: '32px 32px'
             }} />
 
-            <main style={{
+            <main className="grid grid-cols-1 lg:grid-cols-[minmax(260px,400px)_minmax(0,1fr)] gap-4 px-4 md:px-6 pt-[88px] pb-6" style={{
                 position: 'relative', zIndex: 1, maxWidth: '1440px', margin: '0 auto',
-                padding: '88px 24px 24px', display: 'grid',
-                gridTemplateColumns: 'minmax(260px, 400px) minmax(0, 1fr)', gap: '16px', minHeight: '100vh'
+                minHeight: '100vh', alignContent: 'start'
             }}>
 
                 {/* LEFT COLUMN */}
@@ -363,19 +370,19 @@ export default function Analysis() {
                 </section>
 
                 {/* RIGHT COLUMN */}
-                <section style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <section ref={resultsRef} style={{ scrollMarginTop: '80px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '16px' }}>
 
                     {/* Header */}
                     <AnimatePresence>
                         {result && (
                             <motion.div initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }}
                                 style={{
-                                    display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px',
+                                    display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px',
                                     borderBottom: '1px solid rgba(31,54,81,0.8)', paddingBottom: '16px'
                                 }}>
                                 <div style={{
                                     border: `1px solid ${sev.border}`, padding: '16px 20px',
-                                    boxShadow: `0 0 15px ${sev.shadow}`, flex: 1
+                                    boxShadow: `0 0 15px ${sev.shadow}`, flex: '1 1 260px'
                                 }}>
                                     <div style={{
                                         fontFamily: "'Space Grotesk',sans-serif", fontWeight: 600, fontSize: '22px',
@@ -511,9 +518,9 @@ export default function Analysis() {
                         }}>
                             <thead>
                                 <tr>
-                                    <th style={{ width: '64px', textAlign: 'left', padding: '4px 8px', color: '#8991a2' }}>RANK</th>
+                                    <th style={{ width: '52px', textAlign: 'left', padding: '4px 8px', color: '#8991a2' }}>RANK</th>
                                     <th style={{ textAlign: 'left', padding: '4px 8px', color: '#8991a2' }}>Condition & Reasoning</th>
-                                    <th style={{ width: '120px', textAlign: 'right', padding: '4px 8px', color: '#8991a2' }}>Probability</th>
+                                    <th style={{ width: '104px', textAlign: 'right', padding: '4px 8px', color: '#8991a2' }}>Probability</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -523,7 +530,7 @@ export default function Analysis() {
                                         verticalAlign: 'middle' // CHANGED: fixes uneven row alignment
                                     }}>
                                         <td style={{
-                                            width: '64px',
+                                            width: '52px',
                                             padding: '16px 12px',
                                             borderLeft: `4px solid ${d.border}`,
                                             fontWeight: 700,
@@ -539,6 +546,7 @@ export default function Analysis() {
                                             <div style={{
                                                 fontWeight: 700,
                                                 fontSize: '14px',
+                                                overflowWrap: 'anywhere',
                                                 color: 'var(--text)',
                                                 marginBottom: '4px'
                                             }}>
@@ -554,7 +562,7 @@ export default function Analysis() {
                                             </div>
                                         </td>
                                         <td style={{
-                                            width: '120px',
+                                            width: '104px',
                                             padding: '16px 12px',
                                             textAlign: 'right',
                                             verticalAlign: 'middle'
@@ -573,7 +581,7 @@ export default function Analysis() {
                     </div>
 
                     {/* Actions + Missing */}
-                    <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px' }}>
+                    <div className="grid grid-cols-1 md:grid-cols-[2fr_1fr] gap-4">
                         <div className="panel" style={{ padding: '16px' }}>
                             <div className="label-caps" style={{
                                 color: '#00d2fd', marginBottom: '16px',
@@ -618,7 +626,7 @@ export default function Analysis() {
 
                     {/* Disclaimer */}
                     <div style={{
-                        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px',
+                        display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '16px',
                         paddingTop: '16px', borderTop: '1px solid rgba(31,54,81,0.8)'
                     }}>
                         <p style={{

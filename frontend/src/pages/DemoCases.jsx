@@ -83,7 +83,7 @@ export default function DemoCases() {
 
       <TopNavBar />
 
-      <main style={{ maxWidth:'1440px', margin:'0 auto', padding:'88px 24px 40px' }}>
+      <main className="px-4 md:px-6 pt-[88px] pb-10" style={{ maxWidth:'1440px', margin:'0 auto' }}>
 
         {/* Header */}
         <header style={{ borderBottom:'1px solid rgba(122,144,176,0.15)', paddingBottom:'16px', marginBottom:'32px' }}>
@@ -99,7 +99,7 @@ export default function DemoCases() {
         </header>
 
         {/* Grid */}
-        <div style={{ display:'grid', gridTemplateColumns:'repeat(3, 1fr)', gap:'24px' }}>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
           {CASES.map((c, i) => (
             <motion.div key={c.id}
               initial={{ opacity:0, y:20 }}
@@ -126,13 +126,13 @@ export default function DemoCases() {
               </div>
 
               {/* Top bar */}
-              <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', gap:'8px' }}>
+              <div style={{ display:'flex', flexWrap:'wrap', justifyContent:'space-between', alignItems:'flex-start', gap:'8px' }}>
                 <span className="label-caps" style={{ color:'var(--text-dim)', marginTop:'2px' }}>Patient Profile</span>
                 <span style={{ background:c.badge.bg, color:c.badge.color,
                   border:`1px solid ${c.badge.color}40`, fontFamily:"'JetBrains Mono',monospace",
                   fontWeight:700, fontSize:'10px', letterSpacing:'0.08em', textTransform:'uppercase',
                   padding:'3px 8px', display:'flex', alignItems:'center', gap:'4px',
-                  whiteSpace:'nowrap' }}>
+                  }}>
                   {c.badge.text}
                 </span>
               </div>

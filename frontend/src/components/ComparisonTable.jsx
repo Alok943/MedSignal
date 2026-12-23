@@ -15,20 +15,20 @@ export default function ComparisonTable() {
       </div>
       <div className="border border-surface-container-high bg-surface-container font-data-mono text-data-mono text-sm">
         {/* Header */}
-        <div className="grid grid-cols-12 border-b border-surface-container-high bg-surface-container-highest/50 text-tertiary-fixed-dim uppercase py-3 px-4">
+        <div className="grid grid-cols-12 text-[11px] md:text-sm [overflow-wrap:anywhere] border-b border-surface-container-high bg-surface-container-highest/50 text-tertiary-fixed-dim uppercase py-3 px-4">
           <div className="col-span-4">Parameter</div>
-          <div className="col-span-4 border-l border-surface-container-high pl-4">Standard AI</div>
-          <div className="col-span-4 border-l border-surface-container-high pl-4 text-secondary-fixed-dim flex items-center gap-2">
-            <span className="material-symbols-outlined text-[14px]">shield</span>
+          <div className="col-span-4 border-l border-surface-container-high pl-2 md:pl-4">Standard AI</div>
+          <div className="col-span-4 border-l border-surface-container-high pl-2 md:pl-4 text-secondary-fixed-dim flex items-center gap-2">
+            <span className="material-symbols-outlined text-[14px] hidden! md:inline-block!">shield</span>
             MedSignal
           </div>
         </div>
         {/* Rows */}
         {rows.map((row, idx) => (
-          <div key={idx} className={`grid grid-cols-12 py-4 px-4 hover:bg-surface-container-highest/30 transition-colors ${row.highlight ? 'bg-surface-container-highest/10' : ''} ${idx !== rows.length - 1 ? 'border-b border-surface-container-high' : ''}`}>
-            <div className="col-span-4 text-on-surface">{row.label}</div>
-            <div className="col-span-4 border-l border-surface-container-high pl-4 text-tertiary-fixed-dim">{row.std}</div>
-            <div className="col-span-4 border-l border-surface-container-high pl-4 text-on-surface">{row.med}</div>
+          <div key={idx} className={`grid grid-cols-12 text-[11px] md:text-sm [overflow-wrap:anywhere] py-4 px-4 hover:bg-surface-container-highest/30 transition-colors ${row.highlight ? 'bg-surface-container-highest/10' : ''} ${idx !== rows.length - 1 ? 'border-b border-surface-container-high' : ''}`}>
+            <div className="col-span-4 pr-2 text-on-surface">{row.label}</div>
+            <div className="col-span-4 border-l border-surface-container-high pl-2 md:pl-4 text-tertiary-fixed-dim">{row.std}</div>
+            <div className="col-span-4 border-l border-surface-container-high pl-2 md:pl-4 text-on-surface">{row.med}</div>
           </div>
         ))}
       </div>

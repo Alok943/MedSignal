@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 
 export default function Footer() {
   return (
@@ -11,12 +12,14 @@ export default function Footer() {
           className="font-['JetBrains_Mono'] text-[10px] tracking-tight text-[#7a90b0] hover:text-white transition-colors uppercase">
           GitHub Repository
         </a>
-        {['Documentation', 'System Status', 'Privacy Log'].map((link) => (
-          <a key={link} href="#"
-            className="font-['JetBrains_Mono'] text-[10px] tracking-tight text-[#7a90b0] hover:text-white transition-colors uppercase">
-            {link}
-          </a>
-        ))}
+        <a href="https://github.com/Alok943/MedSignal#readme" target="_blank" rel="noreferrer"
+          className="font-['JetBrains_Mono'] text-[10px] tracking-tight text-[#7a90b0] hover:text-white transition-colors uppercase">
+          Documentation
+        </a>
+        <Link to="/agents"
+          className="font-['JetBrains_Mono'] text-[10px] tracking-tight text-[#7a90b0] hover:text-white transition-colors uppercase">
+          System Status
+        </Link>
       </div>
     </footer>
   );

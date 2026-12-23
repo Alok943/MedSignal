@@ -163,7 +163,7 @@ function AgentCard({ agent, index, activeId, onActivate, model }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <div style={{
-            width: '40px', height: '40px', borderRadius: '50%',
+            width: '40px', height: '40px', borderRadius: '50%', flexShrink: 0,
             border: `2px solid ${agent.color}`,
             background: `${agent.accentColor}`,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -240,7 +240,7 @@ function ParallelDiagram({ model }) {
   return (
     <div style={{ background: 'rgba(6,32,59,0.6)', border: '1px solid rgba(122,144,176,0.12)',
       padding: '24px', marginBottom: '24px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', justifyContent: 'space-between',
         marginBottom: '20px' }}>
         <div>
           <div style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: '10px',
@@ -353,12 +353,12 @@ export default function Agents() {
 
       <TopNavBar />
 
-      <main style={{ maxWidth: '1440px', margin: '0 auto', padding: '88px 24px 40px' }}>
+      <main className="px-4 md:px-6 pt-[88px] pb-10" style={{ maxWidth: '1440px', margin: '0 auto' }}>
 
         {/* Page header */}
         <header style={{ borderBottom: '1px solid rgba(122,144,176,0.15)',
           paddingBottom: '20px', marginBottom: '28px',
-          display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+          display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'space-between', alignItems: 'flex-end' }}>
           <div>
             <div style={{ fontFamily: "'JetBrains Mono',monospace", fontSize: '10px',
               color: '#7a90b0', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: '6px' }}>
@@ -387,7 +387,7 @@ export default function Agents() {
         <ParallelDiagram model={model} />
 
         {/* Agent cards grid */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px' }}>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {AGENTS.map((agent, i) => (
             <AgentCard
               key={agent.id}

@@ -46,32 +46,27 @@ MedSignal is a **multi-agent clinical risk engine** built for reality:
 
 ## 🏗️ System Architecture
 
-Raw Patient Input (unstructured text)
-            │
-            ▼
-    ┌───────────────┐
-    │  Intake Agent │ → Structures raw input into JSON
-    │               │   Flags missing fields explicitly
-    └───────┬───────┘   Never invents history
-            │
-            ▼
-┌───────────────────────────────────────────────────┐
-│               ⚡ PARALLEL EXECUTION               │
-│                                                   │
-│                                                   │
-│  ├── DDx Agent          → Differential diagnosis  │
-│  ├── Red Flag Agent     → Rules + OpenFDA + LLM   │
-│  └── Consistency Agent  → Contradiction detection │
-└───────────────────┬───────────────────────────────┘
-                    │
-                    ▼
-          ┌──────────────────┐
-          │  Summary Agent   │ → Severity-ranked report
-          │                  │   Recommended actions
-          └──────────────────┘   Uncertainty notes
-                    │
-                    ▼
-        Structured Clinical Report
+```mermaid
+flowchart TD
+    A["Patient input<br/>(free text)"] --> B["Intake Agent<br/>Structures text, flags missing details"]
+
+    B --> C
+    B -- "run in parallel" --> D
+    B --> E
+
+    subgraph P[" "]
+        C["DDx Agent<br/>Ranks possible conditions"]
+        D["Red Flag Agent<br/>Rules + OpenFDA + LLM"]
+        E["Consistency Agent<br/>Finds contradictions"]
+    end
+
+    C --> F["Summary Agent<br/>Severity, actions, follow-up questions"]
+    D --> F
+    E --> F
+
+    F --> G["Clinical risk report"]
+    G -. "optional answers to<br/>follow-up questions" .-> A
+```
 
 DDx, Red Flag, and Consistency run **concurrently**, not sequentially, so a full analysis usually takes 3 to 6 seconds.
 
@@ -186,13 +181,15 @@ Built for production, not demos:
 
 **Input**
 
+```text
 65 year old male, chest tightness since morning, breathlessness.
 Smoker, diabetic, on BP meds (unknown name), recently prescribed antibiotic.
 No prior medical records available.
-
+```
 
 **Output**
 
+```text
 SEVERITY: ● CRITICAL
 ────────────────────────────────────────────
 RED FLAGS
@@ -212,7 +209,7 @@ RECOMMENDED ACTIONS
 → Cardiology referral — do not discharge without cardiac workup
 
 ⚠️ Decision support only. Not a diagnosis. All outputs require clinical validation.
-
+```
 
 ---
 
@@ -255,6 +252,7 @@ medsignal/
 ├── requirements.txt
 ├── Dockerfile
 └── README.md
+```
 
 ## 🔮 Future Updates
 
@@ -282,16 +280,17 @@ medsignal/
 - **Clinician feedback loop** — correction UI writes back to golden suite and rule weights, with audit trail
 - **Multi-model benchmarking** — compare Gemini, Llama, Mistral, and clinical fine-tunes
 
-## Clone
-git clone [https://github.com/Alok8732/medsignal](https://github.com/Alok8732/medsignal)
-cd medsignal
+## 🛠️ Run Locally
+
+```bash
+git clone https://github.com/Alok943/MedSignal
+cd MedSignal
 
 # Install
 pip install -r requirements.txt
 
-# Configure
+# Configure: add your GOOGLE_API_KEY to .env
 cp .env.example .env
-# Add your GOOGLE_API_KEY to .env
 
 # Run backend
 uvicorn api.main:app --reload
@@ -300,3 +299,4 @@ uvicorn api.main:app --reload
 cd frontend
 npm install
 npm run dev
+```
